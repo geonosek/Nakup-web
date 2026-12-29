@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nákup</title>
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Nákup">
+<meta name="theme-color" content="#f3f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#131814" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f3f5f1; --card: #fff; --text: #1c261f; --muted: #5d6b61;
+    --line: #dde3dc; --accent: #1f6b45; --on-accent: #fff; --warn: #8a4b00;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #131814; --card: #1d241f; --text: #e8eee9; --muted: #9fada3;
+      --line: #313b34; --accent: #7fd0a3; --on-accent: #0e2418; --warn: #f0b866;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0 auto; max-width: 560px; background: var(--bg); color: var(--text);
+    font: 17px/1.4 -apple-system, Roboto, "Segoe UI", sans-serif;
+    padding: calc(16px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom));
+  }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  h1 { font-size: 26px; margin: 0; }
+  #stav { font-size: 14px; color: var(--muted); text-align: right; }
+  #stav.pozor { color: var(--warn); }
+  form { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin: 14px 0 20px; display: grid; gap: 8px; }
+  .rada { display: grid; grid-template-columns: 1fr 1.4fr; gap: 8px; }
+  input, select, button { font: inherit; min-height: 46px; border-radius: 10px; min-width: 0; width: 100%; }
+  input, select { border: 1px solid var(--line); background: var(--bg); color: var(--text); padding: 0 12px; }
+  button { border: 0; cursor: pointer; }
+  .hlavni { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  h2 { font-size: 15px; color: var(--muted); margin: 18px 4px 6px; }
+  ul { list-style: none; margin: 0; padding: 0; background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+  li { display: flex; align-items: center; }
+  li + li { border-top: 1px solid var(--line); }
+  .polozka { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 10px 4px 10px 14px; min-height: 52px; cursor: pointer; }
+  .polozka input { appearance: auto; width: 24px; height: 24px; min-height: 0; flex: none; accent-color: var(--accent); }
+  .nazev { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .mnozstvi { color: var(--muted); overflow-wrap: anywhere; max-width: 40%; }
+  .hotovo .nazev { text-decoration: line-through; color: var(--muted); }
+  .smaz { width: 48px; height: 52px; flex: none; background: none; color: var(--muted); font-size: 22px; }
+  #vycisti { background: none; border: 1px solid var(--line); color: var(--text); margin-top: 12px; }
+  [hidden] { display: none !important; }
+  #zmenOdkaz { background: none; color: var(--muted); font-size: 14px; margin-top: 28px; text-decoration: underline; }
+  .chyba { color: var(--warn); margin: 0; }
+  #pripojeni p { margin: 0; }
+  .prazdno { text-align: center; color: var(--muted); padding: 32px 12px; }
+</style>
+</head>
+<body>
+<header><h1>Nákup</h1><div id="stav" role="status">Načítám…</div></header>
+
+<form id="pripojeni" hidden>
+  <p>Vložte odkaz na skript z vaší Google tabulky. Stačí jednou, oba telefony používají stejný.</p>
+  <input id="odkaz" type="url" aria-label="Odkaz na skript" placeholder="https://script.google.com/…/exec" required>
+  <p class="chyba" id="chybaOdkazu" role="alert"></p>
+  <button class="hlavni">Připojit</button>
+</form>
+
+<form id="formular" autocomplete="off">
+  <input id="nazev" aria-label="Co koupit" placeholder="Co koupit" maxlength="100" required enterkeyhint="done">
+  <div class="rada">
+    <input id="mnozstvi" aria-label="Množství" placeholder="Množství" maxlength="30" enterkeyhint="done">
+    <select id="oddeleni" aria-label="Oddělení"></select>
+  </div>
+  <button class="hlavni">Přidat</button>
+</form>
+
+<main id="seznam"></main>
+<button id="zmenOdkaz">Změnit připojení</button>
+
+<script>
+  // Pořadí odpovídá průchodu obchodem, klidně si ho upravte.
+  const ODDELENI = ['Ostatní', 'Ovoce a zelenina', 'Pečivo', 'Mléčné výrobky', 'Maso a uzeniny',
+                    'Trvanlivé', 'Mražené', 'Nápoje', 'Drogerie'];
+  const OBNOVA_MS = 8000;
+
+  const $ = id => document.getElementById(id);
+  let odkaz = nactiUlozene('odkaz', '');
+  let zeServeru = nactiUlozene('seznam', null);  // poslední známý stav tabulky
+  let fronta = nactiUlozene('fronta', []);       // změny, které ještě nejsou uložené
+  let odesila = false;
+
+  function nactiUlozene(klic, vychozi) {
+    try { return JSON.parse(localStorage.getItem(klic)) ?? vychozi; } catch (e) { return vychozi; }
+  }
+  function uloz() {
+    try {
+      localStorage.setItem('odkaz', JSON.stringify(odkaz));
+      localStorage.setItem('seznam', JSON.stringify(zeServeru));
+      localStorage.setItem('fronta', JSON.stringify(fronta));
+    } catch (e) {}
+  }
+
+  ODDELENI.forEach(o => $('oddeleni').add(new Option(o, o)));
+
+  function noveId() {
+    return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  // To, co je vidět = stav z tabulky + dosud neuložené změny.
+  function aktualni() {
+    let s = (zeServeru || []).map(p => ({ ...p }));
+    fronta.forEach(z => {
+      const p = s.find(x => x.id === z.id);
+      if (z.typ === 'pridej' && !p) s.push({ ...z, koupeno: false });
+      if (z.typ === 'koupeno' && p) p.koupeno = z.hodnota;
+      if (z.typ === 'smaz') s = s.filter(x => x.id !== z.id);
+    });
+    return s;
+  }
+
+  function zmen(...zmeny) {
+    fronta.push(...zmeny);
+    uloz();
+    vykresli();
+    synchronizuj();
+  }
+
+  async function posli(adresa, zmeny) {
+    // Prostý text, aby Google požadavek z jiné adresy neodmítl.
+    const r = await fetch(adresa, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ zmeny }),
+      signal: AbortSignal.timeout(25000)
+    });
+    const data = await r.json();
+    if (!Array.isArray(data.seznam)) throw new Error(data.chyba || 'Neznámá odpověď');
+    return data.seznam;
+  }
+
+  async function synchronizuj() {
+    if (odesila || !odkaz) return;
+    odesila = true;
+    const pocet = fronta.length, adresa = odkaz;
+    if (pocet) stav('Ukládám…');
+    try {
+      const seznam = await posli(adresa, fronta.slice(0, pocet));
+      if (adresa === odkaz) {
+        zeServeru = seznam;
+        fronta.splice(0, pocet);
+        uloz();
+        vykresli();
+        stav('Uloženo');
+      }
+      odesila = false;
+      if (fronta.length) synchronizuj();
+    } catch (e) {
+      odesila = false;
+      stav(fronta.length ? 'Bez spojení, uložím později' : 'Bez spojení', true);
+    }
+  }
+
+  function stav(text, pozor) {
+    if ($('stav').textContent !== text) $('stav').textContent = text;
+    $('stav').className = pozor ? 'pozor' : '';
+  }
+
+  function prvek(tag, trida, text) {
+    const e = document.createElement(tag);
+    if (trida) e.className = trida;
+    if (text != null) e.textContent = text;
+    return e;
+  }
+
+  function skupina(nadpis, polozky) {
+    const ul = prvek('ul');
+    polozky.forEach(p => {
+      const li = prvek('li', p.koupeno ? 'hotovo' : '');
+      const label = prvek('label', 'polozka');
+      const box = prvek('input');
+      box.type = 'checkbox';
+      box.checked = p.koupeno;
+      box.onchange = () => zmen({ typ: 'koupeno', id: p.id, hodnota: box.checked });
+      label.append(box, prvek('span', 'nazev', p.nazev), prvek('span', 'mnozstvi', p.mnozstvi));
+      const smaz = prvek('button', 'smaz', '×');
+      smaz.setAttribute('aria-label', 'Smazat ' + p.nazev);
+      smaz.onclick = () => zmen({ typ: 'smaz', id: p.id });
+      li.append(label, smaz);
+      ul.append(li);
+    });
+    $('seznam').append(prvek('h2', '', nadpis), ul);
+  }
+
+  let naposled = '';
+  function vykresli() {
+    const vse = aktualni();
+    const otisk = JSON.stringify([!!zeServeru, vse]);
+    if (otisk === naposled) return;
+    naposled = otisk;
+    $('seznam').replaceChildren();
+
+    const chybi = vse.filter(p => !p.koupeno), hotovo = vse.filter(p => p.koupeno);
+    if (!chybi.length && zeServeru) {
+      $('seznam').append(prvek('p', 'prazdno', 'Nic nechybí. Přidejte, co je potřeba koupit.'));
+    }
+    [...new Set([...ODDELENI.slice(1), ...chybi.map(p => p.oddeleni)])].forEach(o => {
+      const polozky = chybi.filter(p => p.oddeleni === o);
+      if (polozky.length) skupina(o, polozky);
+    });
+    if (hotovo.length) {
+      skupina('Koupeno', hotovo);
+      const b = prvek('button', '', 'Vymazat koupené');
+      b.id = 'vycisti';
+      b.onclick = () => zmen(...hotovo.map(p => ({ typ: 'smaz', id: p.id })));
+      $('seznam').append(b);
+    }
+  }
+
+  $('formular').onsubmit = e => {
+    e.preventDefault();
+    const nazev = $('nazev').value.trim();
+    if (!nazev) return;
+    zmen({ typ: 'pridej', id: noveId(), nazev, mnozstvi: $('mnozstvi').value.trim(), oddeleni: $('oddeleni').value });
+    $('nazev').value = $('mnozstvi').value = '';
+    $('nazev').focus();
+  };
+
+  function ukazPripojeni(ano) {
+    $('pripojeni').hidden = !ano;
+    $('formular').hidden = $('seznam').hidden = ano;
+    $('zmenOdkaz').hidden = !odkaz;
+    $('zmenOdkaz').textContent = ano ? 'Zpět na seznam' : 'Změnit připojení';
+    if (ano) { $('odkaz').value = odkaz; stav(''); }
+  }
+  $('zmenOdkaz').onclick = () => ukazPripojeni($('pripojeni').hidden);
+
+  $('pripojeni').onsubmit = async e => {
+    e.preventDefault();
+    const novy = $('odkaz').value.trim();
+    if (!/^https:\/\/script\.google\.com\/.+\/exec$/.test(novy)) {
+      $('chybaOdkazu').textContent = 'Odkaz má začínat https://script.google.com a končit /exec.';
+      return;
+    }
+    $('chybaOdkazu').textContent = '';
+    stav('Připojuji…');
+    try {
+      const seznam = await posli(novy, []);
+      if (odkaz && novy !== odkaz) fronta = [];
+      odkaz = novy;
+      zeServeru = seznam;
+      uloz();
+      vykresli();
+      ukazPripojeni(false);
+      stav('Uloženo');
+    } catch (err) {
+      stav('');
+      $('chybaOdkazu').textContent = 'Nepodařilo se připojit. Zkontrolujte internet a to, že má nasazení přístup „Kdokoli“ (Anyone).';
+    }
+  };
+
+  // V APK jsou soubory přímo v aplikaci, tam service worker není potřeba.
+  if ('serviceWorker' in navigator && location.hostname !== 'appassets.androidplatform.net') {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+
+  ukazPripojeni(!odkaz);
+  vykresli();
+  synchronizuj();
+  setInterval(() => { if (!document.hidden) synchronizuj(); }, OBNOVA_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) synchronizuj(); });
+</script>
+</body>
+</html>
