@@ -16,12 +16,12 @@
   :root {
     color-scheme: light dark;
     --bg: #f3f5f1; --card: #fff; --text: #1c261f; --muted: #5d6b61;
-    --line: #dde3dc; --accent: #1f6b45; --on-accent: #fff; --warn: #8a4b00;
+    --line: #dde3dc; --accent: #1f6b45; --on-accent: #fff; --warn: #8a4b00; --hvezda: #b26a00;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #131814; --card: #1d241f; --text: #e8eee9; --muted: #9fada3;
-      --line: #313b34; --accent: #7fd0a3; --on-accent: #0e2418; --warn: #f0b866;
+      --line: #313b34; --accent: #7fd0a3; --on-accent: #0e2418; --warn: #f0b866; --hvezda: #f0b866;
     }
   }
   * { box-sizing: border-box; }
@@ -56,6 +56,17 @@
   #zmenOdkaz { background: none; color: var(--muted); font-size: 14px; margin-top: 28px; text-decoration: underline; }
   .chyba { color: var(--warn); margin: 0; }
   #pripojeni p { margin: 0; }
+  .hvezda { width: 44px; height: 52px; flex: none; background: none; color: var(--muted); font-size: 22px; padding: 0; }
+  .hvezda[aria-pressed=true] { color: var(--hvezda); }
+  .hvezda + .smaz { width: 44px; padding: 0; }
+  .vedlejsi { background: none; border: 1px solid var(--line); color: var(--text); }
+  #otevriVyber { margin-bottom: 8px; background: var(--card); font-weight: 600; }
+  .prepinac { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 14px 0 8px; }
+  .prepinac [aria-pressed=true] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
+  .vyber { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 52px; padding: 8px 4px 8px 14px; background: none; color: var(--text); text-align: left; border-radius: 0; }
+  .vyber .znak { width: 24px; flex: none; text-align: center; color: var(--muted); font-size: 22px; }
+  .vyber[aria-pressed=true] .znak, .vyber[aria-pressed=true] .nazev { color: var(--accent); font-weight: 600; }
+  .lista { position: sticky; bottom: 0; padding: 12px 0 calc(12px + env(safe-area-inset-bottom)); background: var(--bg); }
   .prazdno { text-align: center; color: var(--muted); padding: 32px 12px; }
 </style>
 </head>
@@ -78,19 +89,43 @@
   <button class="hlavni">Přidat</button>
 </form>
 
+<button id="otevriVyber" class="vedlejsi">★ Vybrat ze seznamu</button>
 <main id="seznam"></main>
+
+<section id="vyber" hidden>
+  <div class="prepinac">
+    <button id="zalOblibene" class="vedlejsi">★ Oblíbené</button>
+    <button id="zalVse" class="vedlejsi">Vše</button>
+  </div>
+  <input id="hledat" type="search" aria-label="Hledat" placeholder="Hledat" autocomplete="off">
+  <div id="nabidka"></div>
+  <div class="lista"><button id="hotovo" class="hlavni">Hotovo</button></div>
+</section>
+
 <button id="zmenOdkaz">Změnit připojení</button>
 
 <script>
   // Pořadí odpovídá průchodu obchodem, klidně si ho upravte.
   const ODDELENI = ['Ostatní', 'Ovoce a zelenina', 'Pečivo', 'Mléčné výrobky', 'Maso a uzeniny',
                     'Trvanlivé', 'Mražené', 'Nápoje', 'Drogerie'];
+  // Nabídka pro výběr. Další položky přidáte hvězdičkou přímo v aplikaci.
+  const NABIDKA = {
+    'Ovoce a zelenina': 'Jablka, Banány, Citrony, Pomeranče, Hrušky, Hroznové víno, Brambory, Cibule, Česnek, Mrkev, Rajčata, Okurka, Paprika, Salát, Brokolice, Cuketa, Žampiony, Avokádo',
+    'Pečivo': 'Chléb, Rohlíky, Housky, Toustový chléb, Bageta, Tortilly, Strouhanka',
+    'Mléčné výrobky': 'Mléko, Máslo, Vejce, Eidam, Mozzarella, Parmazán, Bílý jogurt, Ovocný jogurt, Tvaroh, Smetana ke šlehání, Smetana na vaření, Zakysaná smetana, Pomazánkové máslo',
+    'Maso a uzeniny': 'Kuřecí prsa, Celé kuře, Mleté maso, Vepřové maso, Hovězí maso, Losos, Šunka, Slanina, Párky, Salám',
+    'Trvanlivé': 'Rýže, Těstoviny, Mouka hladká, Mouka polohrubá, Cukr, Sůl, Olej, Olivový olej, Ocet, Rajčatový protlak, Krájená rajčata, Kečup, Hořčice, Majonéza, Tuňák v konzervě, Fazole, Čočka, Ovesné vločky, Müsli, Med, Marmeláda, Káva, Čaj, Čokoláda, Sušenky, Ořechy, Chipsy, Kypřicí prášek, Droždí',
+    'Mražené': 'Mražená zelenina, Hranolky, Rybí prsty, Mražená pizza, Zmrzlina, Listové těsto',
+    'Nápoje': 'Minerálka, Džus, Pivo, Víno, Limonáda, Sirup',
+    'Drogerie': 'Toaletní papír, Papírové utěrky, Kapesníky, Mýdlo, Sprchový gel, Šampon, Zubní pasta, Prací prášek, Aviváž, Prostředek na nádobí, Tablety do myčky, Houbičky, Pytle do koše, Pečicí papír, Alobal',
+  };
   const OBNOVA_MS = 8000;
 
   const $ = id => document.getElementById(id);
   let odkaz = nactiUlozene('odkaz', '');
   let zeServeru = nactiUlozene('seznam', null);  // poslední známý stav tabulky
   let fronta = nactiUlozene('fronta', []);       // změny, které ještě nejsou uložené
+  let oblibeneZeServeru = nactiUlozene('oblibene', []);
   let odesila = false;
 
   function nactiUlozene(klic, vychozi) {
@@ -100,6 +135,7 @@
     try {
       localStorage.setItem('odkaz', JSON.stringify(odkaz));
       localStorage.setItem('seznam', JSON.stringify(zeServeru));
+      localStorage.setItem('oblibene', JSON.stringify(oblibeneZeServeru));
       localStorage.setItem('fronta', JSON.stringify(fronta));
     } catch (e) {}
   }
@@ -122,6 +158,36 @@
     return s;
   }
 
+  // Stejné ořezání jako ve skriptu, aby se názvy shodovaly.
+  const ocisti = t => String(t).trim().replace(/^[=+]+/, '').trim();
+  const klic = t => ocisti(t).toLowerCase();
+
+  function oblibene() {
+    let o = [...oblibeneZeServeru];
+    fronta.filter(z => z.typ === 'oblibena').forEach(z => {
+      const je = o.some(x => klic(x.nazev) === klic(z.nazev));
+      if (z.hodnota && !je) o.push({ nazev: z.nazev, mnozstvi: z.mnozstvi, oddeleni: z.oddeleni });
+      if (!z.hodnota) o = o.filter(x => klic(x.nazev) !== klic(z.nazev));
+    });
+    return o.sort((a, b) => a.nazev.localeCompare(b.nazev, 'cs'));
+  }
+
+  function hvezda(p, je) {
+    const b = prvek('button', 'hvezda', je ? '★' : '☆');
+    b.setAttribute('aria-label', 'Oblíbené: ' + p.nazev);
+    b.setAttribute('aria-pressed', je);
+    b.onclick = () => zmen({ typ: 'oblibena', id: 'oblibena', nazev: p.nazev, mnozstvi: p.mnozstvi || '', oddeleni: p.oddeleni, hodnota: !je });
+    return b;
+  }
+
+  // Změny, které dostanou položku na seznam (koupenou jen vrátí zpět).
+  function naSeznam(p, seznam) {
+    const stejne = seznam.filter(x => klic(x.nazev) === klic(p.nazev));
+    if (stejne.some(x => !x.koupeno)) return [];
+    if (stejne.length) return [{ typ: 'koupeno', id: stejne[0].id, hodnota: false }];
+    return [{ typ: 'pridej', id: noveId(), nazev: p.nazev, mnozstvi: p.mnozstvi || '', oddeleni: p.oddeleni }];
+  }
+
   function zmen(...zmeny) {
     fronta.push(...zmeny);
     uloz();
@@ -139,7 +205,18 @@
     });
     const data = await r.json();
     if (!Array.isArray(data.seznam)) throw new Error(data.chyba || 'Neznámá odpověď');
-    return data.seznam;
+    return data;
+  }
+
+  function prijmi(data) {
+    zeServeru = data.seznam;
+    staryScript = !data.oblibene;
+    if (data.oblibene) oblibeneZeServeru = data.oblibene;
+  }
+  let staryScript = false;
+  function stavPoUlozeni() {
+    if (staryScript) stav('Oblíbené se neukládají, nasaďte nový Code.gs', true);
+    else stav('Uloženo');
   }
 
   async function synchronizuj() {
@@ -148,13 +225,13 @@
     const pocet = fronta.length, adresa = odkaz;
     if (pocet) stav('Ukládám…');
     try {
-      const seznam = await posli(adresa, fronta.slice(0, pocet));
+      const data = await posli(adresa, fronta.slice(0, pocet));
       if (adresa === odkaz) {
-        zeServeru = seznam;
+        prijmi(data);
         fronta.splice(0, pocet);
         uloz();
         vykresli();
-        stav('Uloženo');
+        stavPoUlozeni();
       }
       odesila = false;
       if (fronta.length) synchronizuj();
@@ -176,7 +253,7 @@
     return e;
   }
 
-  function skupina(nadpis, polozky) {
+  function skupina(nadpis, polozky, obl) {
     const ul = prvek('ul');
     polozky.forEach(p => {
       const li = prvek('li', p.koupeno ? 'hotovo' : '');
@@ -189,7 +266,7 @@
       const smaz = prvek('button', 'smaz', '×');
       smaz.setAttribute('aria-label', 'Smazat ' + p.nazev);
       smaz.onclick = () => zmen({ typ: 'smaz', id: p.id });
-      li.append(label, smaz);
+      li.append(label, hvezda(p, obl.has(klic(p.nazev))), smaz);
       ul.append(li);
     });
     $('seznam').append(prvek('h2', '', nadpis), ul);
@@ -197,11 +274,13 @@
 
   let naposled = '';
   function vykresli() {
-    const vse = aktualni();
-    const otisk = JSON.stringify([!!zeServeru, vse]);
+    const vse = aktualni(), o = oblibene();
+    const otisk = JSON.stringify([!!zeServeru, vse, o]);
     if (otisk === naposled) return;
     naposled = otisk;
     $('seznam').replaceChildren();
+    vykresliNabidku();
+    const obl = new Set(o.map(p => klic(p.nazev)));
 
     const chybi = vse.filter(p => !p.koupeno), hotovo = vse.filter(p => p.koupeno);
     if (!chybi.length && zeServeru) {
@@ -209,10 +288,10 @@
     }
     [...new Set([...ODDELENI.slice(1), ...chybi.map(p => p.oddeleni)])].forEach(o => {
       const polozky = chybi.filter(p => p.oddeleni === o);
-      if (polozky.length) skupina(o, polozky);
+      if (polozky.length) skupina(o, polozky, obl);
     });
     if (hotovo.length) {
-      skupina('Koupeno', hotovo);
+      skupina('Koupeno', hotovo, obl);
       const b = prvek('button', '', 'Vymazat koupené');
       b.id = 'vycisti';
       b.onclick = () => zmen(...hotovo.map(p => ({ typ: 'smaz', id: p.id })));
@@ -220,9 +299,84 @@
     }
   }
 
+  // Výběr ze seznamu
+  let zalozka = 'oblibene';
+  const bezHacku = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+
+  function vykresliNabidku() {
+    if ($('vyber').hidden) return;
+    const seznam = aktualni(), obl = oblibene();
+    const klice = new Set(obl.map(p => klic(p.nazev)));
+    const chybi = new Set(seznam.filter(p => !p.koupeno).map(p => klic(p.nazev)));
+    $('zalOblibene').setAttribute('aria-pressed', zalozka === 'oblibene');
+    $('zalVse').setAttribute('aria-pressed', zalozka === 'vse');
+
+    let polozky = obl;
+    if (zalozka === 'vse') {
+      const katalog = Object.entries(NABIDKA).flatMap(([oddeleni, n]) =>
+        n.split(', ').map(nazev => ({ nazev, oddeleni, mnozstvi: '' })));
+      polozky = [...obl, ...katalog.filter(p => !klice.has(klic(p.nazev)))]
+        .sort((a, b) => a.nazev.localeCompare(b.nazev, 'cs'));
+    }
+    const hledane = bezHacku($('hledat').value.trim());
+    polozky = polozky.filter(p => bezHacku(p.nazev).includes(hledane));
+
+    const cil = $('nabidka');
+    cil.replaceChildren();
+    if (!polozky.length) {
+      cil.append(prvek('p', 'prazdno', hledane ? 'Nic nenalezeno.'
+        : 'Zatím žádné oblíbené. Označte položky hvězdičkou v záložce Vše nebo přímo v nákupu.'));
+    }
+    if (zalozka === 'oblibene' && !hledane && polozky.some(p => !chybi.has(klic(p.nazev)))) {
+      const vsechny = prvek('button', 'vedlejsi', 'Přidat všechny oblíbené');
+      vsechny.style.marginTop = '8px';
+      vsechny.onclick = () => zmen(...oblibene().flatMap(p => naSeznam(p, aktualni())));
+      cil.append(vsechny);
+    }
+    [...new Set([...ODDELENI.slice(1), ...polozky.map(p => p.oddeleni)])].forEach(o => {
+      const cast = polozky.filter(p => p.oddeleni === o);
+      if (!cast.length) return;
+      const ul = prvek('ul');
+      cast.forEach(p => {
+        const li = prvek('li'), je = chybi.has(klic(p.nazev));
+        const b = prvek('button', 'vyber');
+        b.setAttribute('aria-pressed', je);
+        const znak = prvek('span', 'znak', je ? '✓' : '+');
+        znak.setAttribute('aria-hidden', 'true');
+        b.append(znak, prvek('span', 'nazev', p.nazev), prvek('span', 'mnozstvi', p.mnozstvi));
+        b.onclick = () => {
+          const s = aktualni();
+          const naNem = s.filter(x => !x.koupeno && klic(x.nazev) === klic(p.nazev));
+          zmen(...(naNem.length ? naNem.map(x => ({ typ: 'smaz', id: x.id })) : naSeznam(p, s)));
+        };
+        li.append(b, hvezda(p, klice.has(klic(p.nazev))));
+        ul.append(li);
+      });
+      cil.append(prvek('h2', '', o), ul);
+    });
+  }
+
+  function ukazVyber(ano) {
+    $('vyber').hidden = !ano;
+    $('formular').hidden = $('seznam').hidden = $('otevriVyber').hidden = $('zmenOdkaz').hidden = ano;
+    vykresliNabidku();
+    scrollTo(0, 0);
+  }
+  $('otevriVyber').onclick = () => {
+    zalozka = oblibene().length ? 'oblibene' : 'vse';
+    $('hledat').value = '';
+    history.pushState('vyber', '');   // tlačítko Zpět v telefonu výběr zavře
+    ukazVyber(true);
+  };
+  $('hotovo').onclick = () => history.back();
+  addEventListener('popstate', () => { if (!$('vyber').hidden) ukazVyber(false); });
+  $('zalOblibene').onclick = () => { zalozka = 'oblibene'; vykresliNabidku(); };
+  $('zalVse').onclick = () => { zalozka = 'vse'; vykresliNabidku(); };
+  $('hledat').oninput = vykresliNabidku;
+
   $('formular').onsubmit = e => {
     e.preventDefault();
-    const nazev = $('nazev').value.trim();
+    const nazev = ocisti($('nazev').value);
     if (!nazev) return;
     zmen({ typ: 'pridej', id: noveId(), nazev, mnozstvi: $('mnozstvi').value.trim(), oddeleni: $('oddeleni').value });
     $('nazev').value = $('mnozstvi').value = '';
@@ -231,7 +385,7 @@
 
   function ukazPripojeni(ano) {
     $('pripojeni').hidden = !ano;
-    $('formular').hidden = $('seznam').hidden = ano;
+    $('formular').hidden = $('seznam').hidden = $('otevriVyber').hidden = ano;
     $('zmenOdkaz').hidden = !odkaz;
     $('zmenOdkaz').textContent = ano ? 'Zpět na seznam' : 'Změnit připojení';
     if (ano) { $('odkaz').value = odkaz; stav(''); }
@@ -248,14 +402,14 @@
     $('chybaOdkazu').textContent = '';
     stav('Připojuji…');
     try {
-      const seznam = await posli(novy, []);
+      const data = await posli(novy, []);
       if (odkaz && novy !== odkaz) fronta = [];
       odkaz = novy;
-      zeServeru = seznam;
+      prijmi(data);
       uloz();
       vykresli();
       ukazPripojeni(false);
-      stav('Uloženo');
+      stavPoUlozeni();
     } catch (err) {
       stav('');
       $('chybaOdkazu').textContent = 'Nepodařilo se připojit. Zkontrolujte internet a to, že má nasazení přístup „Kdokoli“ (Anyone).';
